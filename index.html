@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>每月用電量</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172f28;
+      --muted: #4b665a;
+      --border: #d7e4da;
+      --green: #266d56;
+      --previous: #a9c1ae;
+      font-family: system-ui, -apple-system, "PingFang TC", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #edf4ee; }
+    main { max-width: 1030px; margin: auto; padding: 48px 22px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(2.15rem, 6vw, 3.4rem); letter-spacing: -.05em; }
+    h2 { font-size: 1.15rem; }
+    header, .controls, .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+    header { justify-content: space-between; margin-bottom: 20px; }
+    .controls label, .legend, .note { color: var(--muted); font-size: .9rem; }
+    select { font: inherit; background: white; color: var(--ink); padding: 8px; border: 1px solid #8da597; border-radius: 8px; }
+    :focus-visible { outline: 3px solid #12598a; outline-offset: 3px; }
+    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .card { background: white; border: 1px solid var(--border); border-radius: 15px; padding: 18px; margin-bottom: 14px; }
+    .metrics strong { display: block; font-size: clamp(1.65rem, 5vw, 2.6rem); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .metrics small { color: var(--muted); font-size: .78rem; }
+    .legend { margin-top: 12px; }
+    .legend span { display: inline-flex; gap: 6px; align-items: center; }
+    .swatch { display: inline-block; height: 12px; width: 12px; border-radius: 3px; background: var(--green); }
+    .previous { --bar-color: var(--previous); background: var(--previous); }
+    .partial { background: repeating-linear-gradient(135deg, var(--bar-color, var(--green)) 0 5px, #d5e5d6 5px 9px); }
+    .scroll { overflow-x: auto; }
+    .plot { position: relative; display: grid; grid-template-columns: repeat(12, 1fr); min-width: 570px; padding: 14px 0 0 36px; }
+    .ticks { position: absolute; inset: 14px 0 34px 0; pointer-events: none; }
+    .tick { position: absolute; width: 100%; color: var(--muted); font-size: .73rem; }
+    .tick span { position: absolute; transform: translateY(-50%); }
+    .tick::after { content: ""; display: block; margin-left: 36px; border-top: 1px solid var(--border); }
+    .month { z-index: 1; text-align: center; }
+    .bars { height: 205px; display: flex; align-items: end; justify-content: center; gap: 4px; }
+    .bar { width: 30%; max-width: 24px; min-height: 2px; padding: 0; border: 0; border-radius: 4px 4px 0 0; background-color: var(--bar-color, var(--green)); cursor: pointer; }
+    .month-label { display: block; height: 34px; padding-top: 8px; font-size: .8rem; color: var(--muted); }
+    .note { line-height: 1.6; margin-top: 8px; }
+    #detail { min-height: 1.6em; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: left; }
+    tbody tr:last-child td { border-bottom: 0; }
+    @media (max-width: 540px) { main { padding: 26px 12px; } .card { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>每月用電量</h1>
+      <div class="controls">
+        <label for="year">年度</label>
+        <select id="year"></select>
+        <label><input id="compare" type="checkbox" checked> 顯示前一年</label>
+      </div>
+    </header>
+    <section class="metrics" aria-label="所選年度摘要">
+      <div class="card"><small>已記錄月份累計（kWh）</small><strong id="total"></strong></div>
+      <div class="card"><small>完整月份最高（kWh）</small><strong id="peak"></strong><small id="peak-month"></small></div>
+    </section>
+    <section class="card" aria-labelledby="usage-title">
+      <h2 id="usage-title">用電趨勢（kWh）</h2>
+      <div id="legend" class="legend"></div>
+      <div class="scroll"><div id="plot" class="plot"></div></div>
+      <p class="note" id="detail" role="status"></p>
+    </section>
+    <section class="card" aria-labelledby="table-title">
+      <h2 id="table-title">每月明細（kWh）</h2>
+      <div class="scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
+      <p class="note">月用電量為按天數分攤的估算。部分月份只涵蓋該月的一段期間。</p>
+    </section>
+  </main>
+
+  <script id="dashboard-data" type="application/json">
+{"monthly":[{"month":"2024-04","estimated_kwh":49.1,"partial":true},{"month":"2024-05","estimated_kwh":138.4,"partial":false},{"month":"2024-06","estimated_kwh":133.9,"partial":false},{"month":"2024-07","estimated_kwh":138.4,"partial":false},{"month":"2024-08","estimated_kwh":138.4,"partial":false},{"month":"2024-09","estimated_kwh":133.9,"partial":false},{"month":"2024-10","estimated_kwh":138.4,"partial":false},{"month":"2024-11","estimated_kwh":133.9,"partial":false},{"month":"2024-12","estimated_kwh":138.4,"partial":false},{"month":"2025-01","estimated_kwh":156.7,"partial":false},{"month":"2025-02","estimated_kwh":120.2,"partial":false},{"month":"2025-03","estimated_kwh":117.4,"partial":false},{"month":"2025-04","estimated_kwh":113.6,"partial":false},{"month":"2025-05","estimated_kwh":145.4,"partial":false},{"month":"2025-06","estimated_kwh":192.8,"partial":false},{"month":"2025-07","estimated_kwh":147.3,"partial":false},{"month":"2025-08","estimated_kwh":168.6,"partial":false},{"month":"2025-09","estimated_kwh":118.3,"partial":false},{"month":"2025-10","estimated_kwh":117.0,"partial":false},{"month":"2025-11","estimated_kwh":178.4,"partial":false},{"month":"2025-12","estimated_kwh":203.6,"partial":false},{"month":"2026-01","estimated_kwh":155.3,"partial":false},{"month":"2026-02","estimated_kwh":71.2,"partial":false},{"month":"2026-03","estimated_kwh":153.0,"partial":false},{"month":"2026-04","estimated_kwh":170.0,"partial":false},{"month":"2026-05","estimated_kwh":172.3,"partial":false},{"month":"2026-06","estimated_kwh":201.5,"partial":false},{"month":"2026-07","estimated_kwh":191.6,"partial":false},{"month":"2026-08","estimated_kwh":139.2,"partial":false},{"month":"2026-09","estimated_kwh":134.7,"partial":false},{"month":"2026-10","estimated_kwh":139.2,"partial":false},{"month":"2026-11","estimated_kwh":240.8,"partial":false},{"month":"2026-12","estimated_kwh":56.2,"partial":true}]}
+</script>
+  <script>
+    const byId = id => document.getElementById(id);
+    const format = new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 1 });
+    const data = JSON.parse(byId("dashboard-data").textContent).monthly;
+    const years = [...new Set(data.map(row => row.month.slice(0, 4)))].reverse();
+    const months = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"));
+
+    function element(tag, text = "", style = "") {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = style;
+      return node;
+    }
+
+    function rowsFor(year) {
+      return new Map(data.filter(row => row.month.startsWith(year + "-")).map(row => [row.month.slice(5), row]));
+    }
+
+    function value(row) {
+      if (!row) return "—";
+      return format.format(row.estimated_kwh) + (row.partial ? "（部分）" : "");
+    }
+
+    function renderChart(year, previousYear, selected, previous) {
+      const legend = byId("legend");
+      legend.replaceChildren();
+      function addLegend(label, style) {
+        const item = element("span");
+        item.append(element("i", "", "swatch " + style), label);
+        legend.append(item);
+      }
+      addLegend(year, "");
+      if (previousYear) addLegend(previousYear, "previous");
+      addLegend("未滿整月", "partial");
+
+      const plot = byId("plot");
+      plot.replaceChildren();
+      byId("detail").textContent = "選取長條可查看該月用電。";
+      const max = Math.max(50, ...[...selected.values(), ...previous.values()].map(row => row.estimated_kwh));
+      const step = Math.ceil(max / 125) * 25;
+      const ceiling = Math.ceil(max / step) * step;
+      const axis = element("div", "", "ticks");
+      axis.setAttribute("aria-hidden", "true");
+      for (let kwh = 0; kwh <= ceiling; kwh += step) {
+        const tick = element("div", "", "tick");
+        tick.style.bottom = `${100 * kwh / ceiling}%`;
+        tick.append(element("span", format.format(kwh)));
+        axis.append(tick);
+      }
+      plot.append(axis);
+
+      for (const month of months) {
+        const group = element("div", "", "month");
+        const bars = element("div", "", "bars");
+        for (const [row, style] of [[previous.get(month), "previous"], [selected.get(month), "current"]]) {
+          if (!row) continue;
+          const label = `${row.month} · ${value(row)} kWh`;
+          const bar = element("button", "", "bar " + style + (row.partial ? " partial" : ""));
+          bar.type = "button";
+          bar.style.height = `${100 * row.estimated_kwh / ceiling}%`;
+          bar.title = label;
+          bar.setAttribute("aria-label", label);
+          bar.addEventListener("click", () => { byId("detail").textContent = label; });
+          bars.append(bar);
+        }
+        group.append(bars, element("span", Number(month) + " 月", "month-label"));
+        plot.append(group);
+      }
+    }
+
+    function renderTable(year, previousYear, selected, previous) {
+      const header = element("tr");
+      header.append(element("th", "月份"), element("th", year));
+      if (previousYear) header.append(element("th", previousYear));
+      byId("table-head").replaceChildren(header);
+      const table = byId("table-body");
+      table.replaceChildren();
+      for (const month of months) {
+        const current = selected.get(month);
+        const prior = previous.get(month);
+        if (!current && !prior) continue;
+        const row = element("tr");
+        row.append(element("td", Number(month) + " 月"), element("td", value(current)));
+        if (previousYear) row.append(element("td", value(prior)));
+        table.append(row);
+      }
+    }
+
+    function render() {
+      const year = byId("year").value;
+      const selected = rowsFor(year);
+      const prior = String(Number(year) - 1);
+      const priorRows = rowsFor(prior);
+      byId("compare").disabled = !priorRows.size;
+      const previousYear = byId("compare").checked && priorRows.size ? prior : "";
+      const previous = previousYear ? priorRows : new Map();
+      const total = [...selected.values()].reduce((sum, row) => sum + row.estimated_kwh, 0);
+      const peak = [...selected.values()].filter(row => !row.partial)
+        .reduce((highest, row) => !highest || row.estimated_kwh > highest.estimated_kwh ? row : highest, null);
+      byId("total").textContent = format.format(Math.round(total));
+      byId("peak").textContent = peak ? format.format(peak.estimated_kwh) : "—";
+      byId("peak-month").textContent = peak ? Number(peak.month.slice(5)) + " 月" : "";
+      renderChart(year, previousYear, selected, previous);
+      renderTable(year, previousYear, selected, previous);
+    }
+
+    byId("year").replaceChildren(...years.map(year => new Option(year, year)));
+    byId("year").addEventListener("change", render);
+    byId("compare").addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
